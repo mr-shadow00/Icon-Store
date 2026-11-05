@@ -16,6 +16,7 @@ services:
           devices: []
     environment:
       - ADMIN_KEY=
+      - APP_PASSWORD=
       - DATA_DIR=/app/data
       - PORT=3000
     image: node:20-alpine

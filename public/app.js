@@ -1,7 +1,8 @@
 (() => {
   const state = {
     icons: [],
-    requiresKey: false,
+    baseUrl: '',
+    passwordFromEnv: false,
     selectedFile: null,
     previewUrl: null,
   };
@@ -22,15 +23,21 @@
     fileInput: document.getElementById('fileInput'),
     nameInput: document.getElementById('nameInput'),
     tagsInput: document.getElementById('tagsInput'),
-    keyField: document.getElementById('keyField'),
-    keyInput: document.getElementById('keyInput'),
+    settingsOverlay: document.getElementById('settingsOverlay'),
+    closeSettings: document.getElementById('closeSettings'),
+    baseUrlInput: document.getElementById('baseUrlInput'),
+    baseUrlMsg: document.getElementById('baseUrlMsg'),
+    saveBaseUrl: document.getElementById('saveBaseUrl'),
+    passwordSection: document.getElementById('passwordSection'),
+    pwEnvNote: document.getElementById('pwEnvNote'),
+    curPw: document.getElementById('curPw'),
+    newPw: document.getElementById('newPw'),
+    pwMsg: document.getElementById('pwMsg'),
+    savePw: document.getElementById('savePw'),
     uploadError: document.getElementById('uploadError'),
     submitUpload: document.getElementById('submitUpload'),
     toast: document.getElementById('toast'),
   };
-
-  const getKey = () => localStorage.getItem('iconstore_admin_key') || '';
-  const setKey = (k) => localStorage.setItem('iconstore_admin_key', k || '');
 
   function showToast(msg, duration = 2200) {
     el.toast.textContent = msg;
@@ -50,7 +57,8 @@
   });
 
   function fullUrl(filename) {
-    return `${window.location.origin}/icons/${filename}`;
+    const base = state.baseUrl || window.location.origin;
+    return `${base}/icons/${filename}`;
   }
 
   // navigator.clipboard only exists in "secure contexts" (HTTPS or
@@ -91,18 +99,15 @@
     return { lead: base.slice(0, underscore + 1), suffix: base.slice(underscore + 1), ext };
   }
 
+  function goLogin() {
+    window.location.href = '/login.html';
+  }
+
   async function authedFetch(url, options = {}) {
-    const headers = Object.assign({}, options.headers || {});
-    if (state.requiresKey) headers['X-Admin-Key'] = getKey();
-    const res = await fetch(url, Object.assign({}, options, { headers }));
+    const res = await fetch(url, options);
     if (res.status === 401) {
-      const k = window.prompt('Admin key required for this action:');
-      if (k === null) throw new Error('cancelled');
-      setKey(k);
-      const retryHeaders = Object.assign({}, options.headers || {}, { 'X-Admin-Key': k });
-      const retry = await fetch(url, Object.assign({}, options, { headers: retryHeaders }));
-      if (!retry.ok) throw await errorFrom(retry);
-      return retry;
+      goLogin();
+      throw new Error('cancelled');
     }
     if (!res.ok) throw await errorFrom(res);
     return res;
@@ -118,10 +123,10 @@
   }
 
   async function loadIcons(query = '') {
-    const res = await fetch(`/api/icons${query ? `?q=${encodeURIComponent(query)}` : ''}`);
+    const res = await authedFetch(`/api/icons${query ? `?q=${encodeURIComponent(query)}` : ''}`);
     const data = await res.json();
     state.icons = data.icons;
-    state.requiresKey = data.requiresKey;
+    state.baseUrl = data.baseUrl || '';
     render();
   }
 
@@ -254,8 +259,6 @@
   // ---- Modal ----
   function openModal() {
     el.overlay.classList.remove('hidden');
-    el.keyField.classList.toggle('hidden', !state.requiresKey);
-    if (state.requiresKey) el.keyInput.value = getKey();
     resetForm();
   }
   function closeModal() {
@@ -330,17 +333,14 @@
     el.submitUpload.disabled = true;
     el.submitUpload.textContent = 'Uploading…';
 
-    if (state.requiresKey) setKey(el.keyInput.value);
-
     const formData = new FormData();
     formData.append('file', state.selectedFile);
     formData.append('name', el.nameInput.value.trim());
     formData.append('tags', el.tagsInput.value.trim());
 
     try {
-      const headers = {};
-      if (state.requiresKey) headers['X-Admin-Key'] = getKey();
-      const res = await fetch('/api/icons', { method: 'POST', headers, body: formData });
+      const res = await fetch('/api/icons', { method: 'POST', body: formData });
+      if (res.status === 401) return goLogin();
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Upload failed');
 
@@ -356,6 +356,82 @@
     } finally {
       el.submitUpload.disabled = !state.selectedFile;
       el.submitUpload.textContent = 'Upload';
+    }
+  });
+
+
+  // ---- Settings & logout ----
+  function showMsg(node, text, ok) {
+    node.textContent = text;
+    node.className = ok ? 'ok-text' : 'error-text';
+  }
+
+  async function openSettings() {
+    el.baseUrlMsg.className = 'hidden';
+    el.pwMsg.className = 'hidden';
+    el.curPw.value = '';
+    el.newPw.value = '';
+    try {
+      const res = await authedFetch('/api/settings');
+      const data = await res.json();
+      state.baseUrl = data.baseUrl || '';
+      state.passwordFromEnv = data.passwordFromEnv;
+    } catch (e) {
+      return;
+    }
+    el.baseUrlInput.value = state.baseUrl;
+    el.passwordSection.classList.toggle('hidden', state.passwordFromEnv);
+    el.pwEnvNote.classList.toggle('hidden', !state.passwordFromEnv);
+    el.settingsOverlay.classList.remove('hidden');
+  }
+  function closeSettings() {
+    el.settingsOverlay.classList.add('hidden');
+  }
+
+  document.querySelectorAll('[data-open-settings]').forEach((b) => b.addEventListener('click', openSettings));
+  el.closeSettings.addEventListener('click', closeSettings);
+  el.settingsOverlay.addEventListener('click', (e) => {
+    if (e.target === el.settingsOverlay) closeSettings();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !el.settingsOverlay.classList.contains('hidden')) closeSettings();
+  });
+
+  document.querySelectorAll('[data-logout]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      goLogin();
+    })
+  );
+
+  el.saveBaseUrl.addEventListener('click', async () => {
+    try {
+      const res = await authedFetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseUrl: el.baseUrlInput.value }),
+      });
+      const data = await res.json();
+      state.baseUrl = data.baseUrl;
+      el.baseUrlInput.value = data.baseUrl;
+      showMsg(el.baseUrlMsg, data.baseUrl ? `Saved. Links will start with ${data.baseUrl}/icons/` : 'Saved. Using the address you browse from.', true);
+    } catch (e) {
+      if (e.message !== 'cancelled') showMsg(el.baseUrlMsg, e.message, false);
+    }
+  });
+
+  el.savePw.addEventListener('click', async () => {
+    try {
+      await authedFetch('/api/settings/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword: el.curPw.value, newPassword: el.newPw.value }),
+      });
+      el.curPw.value = '';
+      el.newPw.value = '';
+      showMsg(el.pwMsg, 'Password changed', true);
+    } catch (e) {
+      if (e.message !== 'cancelled') showMsg(el.pwMsg, e.message, false);
     }
   });
 

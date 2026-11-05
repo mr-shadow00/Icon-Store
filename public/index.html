@@ -33,10 +33,16 @@
   </div>
 
   <div class="topbar-right">
+    <button class="icon-btn" data-open-settings title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+    <button class="icon-btn" data-logout title="Log out" aria-label="Log out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
     <button id="openUpload" class="btn btn-accent">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
       Upload icon
     </button>
+  </div>
+  <div class="mobile-bar-btns">
+    <button class="icon-btn" data-open-settings aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+    <button class="icon-btn" data-logout aria-label="Log out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
   </div>
 </header>
 
@@ -87,16 +93,45 @@
         <input id="tagsInput" type="text" placeholder="e.g. virtualization, hypervisor" />
       </div>
 
-      <div class="field hidden" id="keyField">
-        <label for="keyInput">Admin key</label>
-        <input id="keyInput" type="password" placeholder="required to upload" />
-      </div>
-
       <p id="uploadError" class="error-text hidden"></p>
     </div>
 
     <div class="modal-foot">
       <button id="submitUpload" class="btn btn-accent" disabled>Upload</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- Settings modal -->
+<div id="settingsOverlay" class="overlay hidden">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>Settings</h2>
+      <button id="closeSettings" class="icon-btn" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body modal-scroll">
+      <div class="settings-section">
+        <h3>Copy link address</h3>
+        <div class="field">
+          <label for="baseUrlInput">IP / address <span class="field-hint">optional</span></label>
+          <input id="baseUrlInput" type="text" placeholder="e.g. 192.168.1.50:3011" autocomplete="off" />
+        </div>
+        <p class="settings-note">Copied icon links will start with this. Include the port, like <code>192.168.1.50:3011</code>. Leave empty to use the address you are browsing from.</p>
+        <p id="baseUrlMsg" class="hidden"></p>
+        <div class="btn-row"><button id="saveBaseUrl" class="btn btn-accent">Save</button></div>
+      </div>
+
+      <div class="settings-section" id="passwordSection">
+        <h3>Change password</h3>
+        <div class="field"><label for="curPw">Current password</label><input id="curPw" type="password" autocomplete="current-password" /></div>
+        <div class="field"><label for="newPw">New password <span class="field-hint">min 6 characters</span></label><input id="newPw" type="password" autocomplete="new-password" /></div>
+        <p id="pwMsg" class="hidden"></p>
+        <div class="btn-row"><button id="savePw" class="btn">Change password</button></div>
+      </div>
+      <p id="pwEnvNote" class="settings-note hidden">The password is set by the <code>APP_PASSWORD</code> environment variable, so it can only be changed there.</p>
     </div>
   </div>
 </div>

@@ -5,10 +5,13 @@ const path = require('path');
 const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3000;
-const ADMIN_KEY = process.env.ADMIN_KEY || ''; // empty = no auth required (fine for trusted LAN use)
+const ADMIN_KEY = process.env.ADMIN_KEY || ''; // optional API key for scripts (X-Admin-Key header)
+const APP_PASSWORD = process.env.APP_PASSWORD || ''; // optional: fixes the web UI password via env var
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const ICONS_DIR = path.join(DATA_DIR, 'icons');
 const DB_PATH = path.join(DATA_DIR, 'metadata.json');
+const SETTINGS_PATH = path.join(DATA_DIR, 'settings.json');
+const SESSION_DAYS = 30;
 const ALLOWED_EXT = ['png', 'svg', 'jpg', 'jpeg', 'webp', 'ico', 'gif'];
 
 fs.mkdirSync(ICONS_DIR, { recursive: true });
@@ -43,11 +46,132 @@ function randomSuffix(len = 10) {
   return out;
 }
 
+// ---------- Settings & auth ----------
+
+function readSettings() {
+  try {
+    return JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf-8'));
+  } catch (e) {
+    return {};
+  }
+}
+
+function writeSettings(st) {
+  fs.writeFileSync(SETTINGS_PATH, JSON.stringify(st, null, 2));
+}
+
+function getSessionSecret() {
+  const st = readSettings();
+  if (!st.sessionSecret) {
+    st.sessionSecret = crypto.randomBytes(32).toString('hex');
+    writeSettings(st);
+  }
+  return st.sessionSecret;
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+function safeEqual(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a)).digest();
+  const hb = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
+function verifyPassword(password) {
+  if (APP_PASSWORD) return safeEqual(password, APP_PASSWORD);
+  const st = readSettings();
+  if (!st.passwordHash) return false;
+  const [salt, hash] = st.passwordHash.split(':');
+  const test = crypto.scryptSync(password, salt, 64);
+  const real = Buffer.from(hash, 'hex');
+  return real.length === test.length && crypto.timingSafeEqual(real, test);
+}
+
+function passwordConfigured() {
+  return !!APP_PASSWORD || !!readSettings().passwordHash;
+}
+
+function signSession() {
+  const exp = Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000;
+  const sig = crypto.createHmac('sha256', getSessionSecret()).update(String(exp)).digest('hex');
+  return `${exp}.${sig}`;
+}
+
+function parseCookies(req) {
+  const out = {};
+  String(req.headers.cookie || '')
+    .split(';')
+    .forEach((part) => {
+      const i = part.indexOf('=');
+      if (i === -1) return;
+      out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    });
+  return out;
+}
+
+function hasValidSession(req) {
+  const token = parseCookies(req).iconstore_session;
+  if (!token) return false;
+  const [exp, sig] = token.split('.');
+  if (!exp || !sig || Number(exp) < Date.now()) return false;
+  const expected = crypto.createHmac('sha256', getSessionSecret()).update(exp).digest('hex');
+  return safeEqual(sig, expected);
+}
+
+function setSessionCookie(res) {
+  res.setHeader(
+    'Set-Cookie',
+    `iconstore_session=${signSession()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}`
+  );
+}
+
+function clearSessionCookie(res) {
+  res.setHeader('Set-Cookie', 'iconstore_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+}
+
+// Simple in-memory brute-force protection: 10 failed logins / 15 min per IP
+const failedLogins = new Map();
+function loginBlocked(ip) {
+  const rec = failedLogins.get(ip);
+  if (!rec) return false;
+  if (Date.now() - rec.first > 15 * 60 * 1000) {
+    failedLogins.delete(ip);
+    return false;
+  }
+  return rec.count >= 10;
+}
+function noteFailedLogin(ip) {
+  const rec = failedLogins.get(ip);
+  if (!rec || Date.now() - rec.first > 15 * 60 * 1000) failedLogins.set(ip, { count: 1, first: Date.now() });
+  else rec.count++;
+}
+
+// Turns "192.168.1.50:3011" or "http://192.168.1.50:3011/" into "http://192.168.1.50:3011"
+function normalizeBaseUrl(input) {
+  let v = String(input || '').trim();
+  if (!v) return '';
+  if (!/^https?:\/\//i.test(v)) v = `http://${v}`;
+  let u;
+  try {
+    u = new URL(v);
+  } catch (e) {
+    return null;
+  }
+  if (!u.hostname) return null;
+  let out = `${u.protocol}//${u.host}${u.pathname}`.replace(/\/+$/, '');
+  out = out.replace(/\/icons$/i, '');
+  return out;
+}
+
 function requireAuth(req, res, next) {
-  if (!ADMIN_KEY) return next();
-  const key = req.headers['x-admin-key'] || req.query.key;
-  if (key === ADMIN_KEY) return next();
-  return res.status(401).json({ error: 'Missing or incorrect admin key' });
+  if (hasValidSession(req)) return next();
+  const key = req.headers['x-admin-key'];
+  if (ADMIN_KEY && key && safeEqual(key, ADMIN_KEY)) return next();
+  return res.status(401).json({ error: 'Not logged in' });
 }
 
 const upload = multer({
@@ -58,11 +182,89 @@ const upload = multer({
 const app = express();
 app.use(express.json());
 
-// --- API ---
+// --- Public: icon files (dashboards load these without logging in) ---
+app.use('/icons', express.static(ICONS_DIR, { maxAge: '365d', immutable: true }));
+
+// --- Public: health + auth ---
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 
-app.get('/api/icons', (req, res) => {
+app.get('/api/auth/status', (req, res) => {
+  res.json({ configured: passwordConfigured(), authed: hasValidSession(req) });
+});
+
+// First-run: set the initial password (only works while no password exists)
+app.post('/api/auth/setup', (req, res) => {
+  if (passwordConfigured()) return res.status(400).json({ error: 'Password is already set' });
+  const pw = String((req.body && req.body.password) || '');
+  if (pw.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
+  const st = readSettings();
+  st.passwordHash = hashPassword(pw);
+  writeSettings(st);
+  setSessionCookie(res);
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const ip = req.ip;
+  if (loginBlocked(ip)) return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
+  const pw = String((req.body && req.body.password) || '');
+  if (!passwordConfigured() || !verifyPassword(pw)) {
+    noteFailedLogin(ip);
+    return res.status(401).json({ error: 'Wrong password' });
+  }
+  failedLogins.delete(ip);
+  setSessionCookie(res);
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  clearSessionCookie(res);
+  res.json({ ok: true });
+});
+
+// --- Gate: everything below needs a login (UI pages redirect, API returns 401) ---
+const LOGIN_ASSETS = ['/login.html', '/style.css', '/fonts.css', '/app-icon.png'];
+app.use((req, res, next) => {
+  if (hasValidSession(req)) return next();
+  if (LOGIN_ASSETS.includes(req.path) || req.path.startsWith('/fonts/')) return next();
+  if (req.headers['x-admin-key'] && req.path.startsWith('/api/')) return next(); // requireAuth checks the key
+  if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'Not logged in' });
+  return res.redirect('/login.html');
+});
+
+// --- Settings ---
+
+app.get('/api/settings', requireAuth, (req, res) => {
+  const st = readSettings();
+  res.json({ baseUrl: st.baseUrl || '', passwordFromEnv: !!APP_PASSWORD });
+});
+
+app.put('/api/settings', requireAuth, (req, res) => {
+  const normalized = normalizeBaseUrl(req.body && req.body.baseUrl);
+  if (normalized === null) return res.status(400).json({ error: 'That address is not valid. Example: 192.168.1.50:3011' });
+  const st = readSettings();
+  st.baseUrl = normalized;
+  writeSettings(st);
+  res.json({ baseUrl: st.baseUrl });
+});
+
+app.post('/api/settings/password', requireAuth, (req, res) => {
+  if (APP_PASSWORD) return res.status(400).json({ error: 'Password is set by the APP_PASSWORD environment variable' });
+  const { currentPassword, newPassword } = req.body || {};
+  if (!verifyPassword(String(currentPassword || ''))) return res.status(401).json({ error: 'Current password is wrong' });
+  if (String(newPassword || '').length < 6) return res.status(400).json({ error: 'New password must be at least 6 characters' });
+  const st = readSettings();
+  st.passwordHash = hashPassword(String(newPassword));
+  st.sessionSecret = crypto.randomBytes(32).toString('hex'); // logs out every other session
+  writeSettings(st);
+  setSessionCookie(res);
+  res.json({ ok: true });
+});
+
+// --- Icons API ---
+
+app.get('/api/icons', requireAuth, (req, res) => {
   const db = readDB();
   const q = String(req.query.q || '').toLowerCase().trim();
   let icons = db.icons;
@@ -74,7 +276,7 @@ app.get('/api/icons', (req, res) => {
         (i.tags || []).some((t) => t.includes(q))
     );
   }
-  res.json({ icons, total: icons.length, requiresKey: !!ADMIN_KEY });
+  res.json({ icons, total: icons.length, baseUrl: readSettings().baseUrl || '' });
 });
 
 app.post('/api/icons', requireAuth, (req, res) => {
@@ -147,14 +349,11 @@ app.delete('/api/icons/:id', requireAuth, (req, res) => {
 
 // --- Static files ---
 
-// Direct icon links: http://<host>:<port>/icons/<filename>
-app.use('/icons', express.static(ICONS_DIR, { maxAge: '365d', immutable: true }));
-
 // Frontend UI
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.listen(PORT, () => {
   console.log(`Icon Store listening on port ${PORT}`);
   console.log(`Data directory: ${DATA_DIR}`);
-  console.log(ADMIN_KEY ? 'Admin key auth: ENABLED' : 'Admin key auth: DISABLED (open on LAN)');
+  console.log(passwordConfigured() ? 'Login: ENABLED' : 'Login: no password yet - open the web UI to create one');
 });
