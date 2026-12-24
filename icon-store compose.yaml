@@ -2,11 +2,6 @@ name: icon-store
 services:
   icon-store:
     cpu_shares: 90
-    command:
-      - sh
-      - -c
-      - test -d node_modules || npm install --omit=dev --no-audit --no-fund;
-        node server.js
     container_name: icon-store
     deploy:
       resources:
@@ -19,7 +14,7 @@ services:
       - APP_PASSWORD=
       - DATA_DIR=/app/data
       - PORT=3000
-    image: node:20-alpine
+    image: mrshadow00/icon-store:latest
     labels:
       icon: https://icon.casaos.io/main/all/icon-store.png
     ports:
@@ -29,9 +24,8 @@ services:
     restart: unless-stopped
     volumes:
       - type: bind
-        source: /DATA/AppData/icon-store
-        target: /app
-    working_dir: /app
+        source: /DATA/AppData/icon-store/data
+        target: /app/data
     devices: []
     cap_add: []
     network_mode: bridge

@@ -61,6 +61,8 @@ This is how the repository is organised:
 ```text
 icon-store/
 ├── server.js                  Express server and API
+├── Dockerfile
+├── .dockerignore
 ├── package.json               Dependencies and start script
 ├── package-lock.json
 ├── icon-store compose.yaml    Docker Compose file for ZimaOS / CasaOS
@@ -78,35 +80,19 @@ icon-store/
 
 ## Installation on ZimaOS or CasaOS
 
-### 1. Copy the files to your server
+The app comes as a ready-made Docker image, `mrshadow00/icon-store:latest`. You don't need to copy any app files to the server.
 
-Create the folder `/DATA/AppData/icon-store` on your server and copy these items into it. The `docs` folder and the compose file do not need to be copied.
+### 1. Add the app
 
-```text
-/DATA/AppData/icon-store/
-├── server.js            <- copy
-├── package.json         <- copy
-├── package-lock.json    <- copy
-├── public/              <- copy the whole folder
-├── node_modules/        <- created automatically on first start
-└── data/                <- created automatically on first start
-    ├── icons/               your uploaded icon files
-    ├── metadata.json        names and tags
-    └── settings.json        password hash and settings
-```
+Import `icon-store compose.yaml` as a custom app (or run `docker compose -f "icon-store compose.yaml" up -d`). Check the settings in the file first, such as the time zone or passwords. Your data is stored in `/DATA/AppData/icon-store/data`.
 
-### 2. Add the app
+### 2. Open it
 
-1. Open the **Custom Install** option in your ZimaOS or CasaOS dashboard.
-2. Choose **Import** and paste the contents of `icon-store compose.yaml`.
-3. Optionally set `APP_PASSWORD` and `ADMIN_KEY` (see [Configuration](#configuration)).
-4. Click **Install**.
+Open the app's port in your browser and finish the first-run setup.
 
-The first start downloads the dependencies, so it needs an internet connection and can take a minute or two. After that, open `http://<server-ip>:3011`.
+### Updating
 
-### 3. Create your password
-
-If you did not set `APP_PASSWORD`, the app asks you to create a password the first time you open it.
+Use the app's check for update option, or run `docker compose -f "icon-store compose.yaml" pull` followed by `docker compose -f "icon-store compose.yaml" up -d`. The data folder is kept.
 
 ## Configuration
 
@@ -169,7 +155,6 @@ Open `http://localhost:3000`. Data is stored in a `data` folder next to `server.
 
 | Problem | What to check |
 | --- | --- |
-| The page does not load right after installing | The first start is downloading dependencies. Wait a minute and refresh. |
 | Copied links point to the wrong address | Update the base URL in **Settings**. |
 | A dashboard shows a broken icon | Make sure the dashboard can reach the server address in the link. |
 | "Too many attempts" at login | Wait 15 minutes and try again. |
